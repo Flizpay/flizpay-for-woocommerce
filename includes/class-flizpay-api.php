@@ -63,7 +63,7 @@ class WC_Flizpay_API
             'generate_webhook_key' => function ($body) {
                 return array(
                     'path' => $this->base_url . '/business/generate-webhook-key',
-                    'method' => 'get',
+                    'method' => 'post',
                     'options' => array(
                         'headers' => array(
                             'Content-type' => 'application/json',
