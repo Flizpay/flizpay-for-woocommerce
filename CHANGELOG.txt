@@ -1,5 +1,8 @@
 == FLIZpay for WooCommerce Changelog ==
 
+2026-12-04 - version 2.8.2
+* Changed - The plugin now requests a new webhook key with POST.
+
 2026-11-12 - version 2.8.1
 * Changed - The plugin now reports the WooCommerce version to FLIZpay with every API request.
 
