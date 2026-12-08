@@ -396,10 +396,15 @@ class Flizpay_Settlement
     }
 
     /**
-     * Distribute the provider discount across products and shipping.
+     * Distribute the provider discount across products, fees, and shipping.
      *
-     * Recalculates taxes and totals, records an order note, and empties the
-     * frontend cart when one is available.
+     * Each item's net total and its existing taxes are scaled by the same
+     * factor instead of recalculating taxes from scratch. A fresh
+     * calculate_taxes() in the webhook context can lose taxes that were
+     * computed at checkout (e.g. shipping VAT added by tax plugins such as
+     * Germanized / German Market), leaving line items that no longer add up
+     * to the order total. Any rounding remainder is absorbed by the largest
+     * line item so the stored items always sum to the paid amount.
      */
     private function apply_cashback_discount(
         \WC_Order $order,
@@ -408,29 +413,62 @@ class Flizpay_Settlement
         float $amount,
         string $currency
     ): void {
-        foreach ($order->get_items('line_item') as $item) {
-            if (!$item instanceof \WC_Order_Item_Product) {
+        $factor = 1 - ($cashback_value / 100);
+        $decimals = wc_get_price_decimals();
+        $largest_item = null;
+
+        foreach ($order->get_items(array('line_item', 'fee', 'shipping')) as $item) {
+            if (
+                !$item instanceof \WC_Order_Item_Product &&
+                !$item instanceof \WC_Order_Item_Fee &&
+                !$item instanceof \WC_Order_Item_Shipping
+            ) {
                 continue;
             }
 
-            $item_total = (float) $item->get_total();
-            $item->set_total(round($item_total - (($item_total * $cashback_value) / 100), 2, PHP_ROUND_HALF_DOWN));
+            $item->set_total(round((float) $item->get_total() * $factor, $decimals));
+
+            $taxes = $item->get_taxes();
+            if (!empty($taxes['total']) && is_array($taxes['total'])) {
+                foreach ($taxes['total'] as $rate_id => $tax) {
+                    if ($tax !== '' && $tax !== null) {
+                        $taxes['total'][$rate_id] = (float) $tax * $factor;
+                    }
+                }
+                $item->set_taxes($taxes);
+            }
+
             $item->save();
-        }
 
-        foreach ($order->get_items('shipping') as $shipping) {
-            if (!$shipping instanceof \WC_Order_Item_Shipping) {
-                continue;
+            if (
+                $item instanceof \WC_Order_Item_Product &&
+                ($largest_item === null || (float) $item->get_total() > (float) $largest_item->get_total())
+            ) {
+                $largest_item = $item;
             }
-
-            $shipping_total = (float) $shipping->get_total();
-            $shipping->set_total(round($shipping_total - (($shipping_total * $cashback_value) / 100), 2, PHP_ROUND_HALF_DOWN));
-            $shipping->save();
         }
 
-        $order->calculate_taxes();
-        $order->calculate_totals(true);
-        $order->set_total($amount);
+        // Keep the checkout-time taxes: rebuild the order tax lines from the
+        // scaled item taxes, then recompute totals without recalculating taxes.
+        $order->update_taxes();
+        $order->calculate_totals(false);
+
+        $remainder = round($amount - (float) $order->get_total(), $decimals);
+        if ($remainder != 0.0 && $largest_item !== null && abs($remainder) <= 0.05) {
+            $largest_item->set_total(round((float) $largest_item->get_total() + $remainder, $decimals));
+            $largest_item->save();
+            $order->calculate_totals(false);
+        }
+
+        if (round((float) $order->get_total(), $decimals) !== round($amount, $decimals)) {
+            $this->log(
+                'warning',
+                sprintf('FLIZ discount: order total %s differs from paid amount %s.', $order->get_total(), wc_format_decimal($amount)),
+                'discount_total_mismatch',
+                array('order_id' => $order->get_id())
+            );
+        }
+
         $order->add_order_note('FLIZ Discount Applied: ' . $currency . wc_format_decimal($discount));
 
         if (WC()->cart) {
