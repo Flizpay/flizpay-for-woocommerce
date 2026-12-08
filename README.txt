@@ -3,7 +3,7 @@ Contributors: Flizpay
 Tags: kostenlos, payments, Zahlung, discount, no-fee
 Requires at least: 6.4
 Tested up to: 7.0
-Stable tag: 2.8.1
+Stable tag: 2.8.2
 Requires PHP: 8.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.txt
@@ -357,7 +357,15 @@ Der erste Schritt, um FLIZpay in deinem Checkout zu installieren, ist die Erstel
 - v2.8.1
   - Changed - The plugin now reports the WooCommerce version to FLIZpay with every API request.
 
+- v2.8.2
+  - Changed - The plugin now requests a new webhook key with POST.
+  - Fixed   - FLIZ-discounted orders keep the shipping VAT set at checkout, and their line items add up to the order total.
+
 == Upgrade Notice ==
+
+= v2.8.2 =
+* Changed - The plugin now requests a new webhook key with POST.
+* Fixed   - FLIZ-discounted orders keep the shipping VAT set at checkout, and their line items add up to the order total.
 
 = v2.8.1 =
 * Changed - The plugin now reports the WooCommerce version to FLIZpay with every API request.
